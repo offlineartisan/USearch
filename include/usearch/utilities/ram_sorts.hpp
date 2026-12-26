@@ -14,7 +14,7 @@
 #include <functional>  // `std::less`
 #include <span>        // `std::span`, `std::as_bytes`
 #include <type_traits> // `std::is_trivially_copyable_v`
-#include <utility>     // `std::swap`
+#include <utility>     // `std::move`, `std::swap`
 
 #include "usearch/utilities/types.hpp" // `u32_t`, `round_hubs`
 
@@ -79,8 +79,7 @@ void radix_group(std::span<value_type_> values, key_type_ value_type_::* key, st
 template <typename value_type_, typename comparator_type_ = std::less<void>>
 void partial_sort(std::span<value_type_> values, std::size_t count, comparator_type_ comparator = {}) noexcept {
     if (!count) return;
-    auto sift_down = [&](std::size_t root, std::size_t size) noexcept {
-        value_type_ entry = std::move(values[root]);
+    auto sift_down = [&](std::size_t root, std::size_t size, value_type_ entry) noexcept {
         for (std::size_t child = 2 * root + 1; child < size; root = child, child = 2 * root + 1) {
             if (child + 1 < size && comparator(values[child], values[child + 1])) ++child;
             if (!comparator(entry, values[child])) break;
@@ -88,15 +87,17 @@ void partial_sort(std::span<value_type_> values, std::size_t count, comparator_t
         }
         values[root] = std::move(entry);
     };
-    for (std::size_t parent = count / 2; parent-- != 0;) sift_down(parent, count);
+    for (std::size_t parent = count / 2; parent-- != 0;) sift_down(parent, count, std::move(values[parent]));
     for (std::size_t candidate = count; candidate < values.size(); ++candidate)
         if (comparator(values[candidate], values[0])) {
-            std::swap(values[0], values[candidate]);
-            sift_down(0, count);
+            value_type_ displaced = std::move(values[candidate]);
+            values[candidate] = std::move(values[0]);
+            sift_down(0, count, std::move(displaced));
         }
     for (std::size_t size = count; size > 1;) {
-        std::swap(values[0], values[--size]);
-        sift_down(0, size);
+        value_type_ displaced = std::move(values[--size]);
+        values[size] = std::move(values[0]);
+        sift_down(0, size, std::move(displaced));
     }
 }
 

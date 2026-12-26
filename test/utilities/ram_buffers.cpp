@@ -145,6 +145,71 @@ void test_radix_groups(u64_t seed) noexcept {
 
 #pragma endregion Radix Group
 
+#pragma region Partial Sort
+
+/** Parity of @c partial_sort against @c std::partial_sort across sizes, cutoffs, duplicates,
+ *  custom comparators, and move-only values. */
+void test_partial_sort(u64_t seed) noexcept {
+    split_mix_generator_t random_generator {seed};
+
+    for (std::size_t size : {0uz, 1uz, 2uz, 3uz, 7uz, 16uz, 63uz, 257uz}) {
+        std::vector<u32_t> original(size);
+        for (u32_t& value : original) value = static_cast<u32_t>(random_generator() % 29u);
+        for (std::size_t count : {0uz, 1uz, size / 3, size}) {
+            if (count > size) continue;
+            std::vector<u32_t> tested = original;
+            std::vector<u32_t> oracle = original;
+            partial_sort(std::span {tested}, count);
+            std::partial_sort(oracle.begin(), oracle.begin() + static_cast<std::ptrdiff_t>(count), oracle.end());
+            for (std::size_t index = 0; index != count; ++index) expect_equal(tested[index], oracle[index]);
+            // Every element must survive the permutation, not just the selected prefix.
+            std::sort(tested.begin(), tested.end());
+            std::sort(oracle.begin(), oracle.end());
+            expect_true(tested == oracle);
+        }
+    }
+
+    struct move_only_entry_t {
+        u32_t key;
+        u32_t payload;
+        move_only_entry_t(u32_t k, u32_t p) noexcept : key(k), payload(p) {}
+        move_only_entry_t(move_only_entry_t const&) = delete;
+        move_only_entry_t& operator=(move_only_entry_t const&) = delete;
+        move_only_entry_t(move_only_entry_t&& other) noexcept : key(other.key), payload(other.payload) {
+            other.payload = (std::numeric_limits<u32_t>::max)();
+        }
+        move_only_entry_t& operator=(move_only_entry_t&& other) noexcept {
+            key = other.key;
+            payload = other.payload;
+            other.payload = (std::numeric_limits<u32_t>::max)();
+            return *this;
+        }
+    };
+
+    std::vector<move_only_entry_t> entries;
+    std::vector<u32_t> expected_keys;
+    entries.reserve(128);
+    expected_keys.reserve(128);
+    for (u32_t index = 0; index != 128; ++index) {
+        u32_t const key = static_cast<u32_t>(random_generator() % 1000u);
+        entries.emplace_back(key, index);
+        expected_keys.push_back(key);
+    }
+    auto by_key = [](move_only_entry_t const& left, move_only_entry_t const& right) noexcept {
+        return left.key < right.key;
+    };
+    partial_sort(std::span {entries}, 32, by_key);
+    std::partial_sort(expected_keys.begin(), expected_keys.begin() + 32, expected_keys.end());
+    for (std::size_t index = 0; index != 32; ++index) expect_equal(entries[index].key, expected_keys[index]);
+    std::vector<bool> seen(128, false);
+    for (move_only_entry_t const& entry : entries) {
+        expect_true(entry.payload < 128u && !seen[entry.payload]);
+        seen[entry.payload] = true;
+    }
+}
+
+#pragma endregion Partial Sort
+
 #pragma region Growing Hash Set
 
 void test_hash_set_single_element() noexcept {
@@ -596,6 +661,7 @@ void run_ram_buffers_cases() {
     run_test_case("test_sorted_buffer_batch_parity<16>", test_sorted_buffer_batch_parity<16>,
                   stream_key(seed, "sorted_buffer_batch_parity", 1));
     run_test_case("test_radix_groups", test_radix_groups, stream_key(seed, "radix_groups"));
+    run_test_case("test_partial_sort", test_partial_sort, stream_key(seed, "partial_sort"));
 
     run_test_case("test_hash_set_single_element", test_hash_set_single_element);
     run_test_case("test_hash_set_growth_parity", test_hash_set_growth_parity,
