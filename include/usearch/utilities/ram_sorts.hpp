@@ -80,11 +80,13 @@ template <typename value_type_, typename comparator_type_ = std::less<void>>
 void partial_sort(std::span<value_type_> values, std::size_t count, comparator_type_ comparator = {}) noexcept {
     if (!count) return;
     auto sift_down = [&](std::size_t root, std::size_t size) noexcept {
+        value_type_ entry = std::move(values[root]);
         for (std::size_t child = 2 * root + 1; child < size; root = child, child = 2 * root + 1) {
             if (child + 1 < size && comparator(values[child], values[child + 1])) ++child;
-            if (!comparator(values[root], values[child])) return;
-            std::swap(values[root], values[child]);
+            if (!comparator(entry, values[child])) break;
+            values[root] = std::move(values[child]);
         }
+        values[root] = std::move(entry);
     };
     for (std::size_t parent = count / 2; parent-- != 0;) sift_down(parent, count);
     for (std::size_t candidate = count; candidate < values.size(); ++candidate)
